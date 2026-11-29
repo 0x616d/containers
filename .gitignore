@@ -1,2 +1,5 @@
 .env
+.ninja_deps
+.ninja_log
 local.rsa
+build.ninja
