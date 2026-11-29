@@ -64,7 +64,9 @@ pipeline:
 
   - uses: patch
     with:
-      patches: paths.patch
+      patches: |
+        000.use-fhs-paths.patch
+        001.direct-start.patch
 
   - name: generate dependencies
     runs: |

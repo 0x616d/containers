@@ -1,0 +1,23 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Arturo Moya <0x616d@gmail.com>
+Date: Sun, 29 Nov 2026 02:51:31 -0400
+Subject: [PATCH] Start MeshCentral directly and disable loading it as a module
+
+---
+ meshcentral.js | 6 +-----
+ 1 file changed, 1 insertion(+), 5 deletions(-)
+
+diff --git a/meshcentral.js b/meshcentral.js
+index 28d4ea1..552d06e 100644
+--- a/meshcentral.js
++++ b/meshcentral.js
+@@ -4661,8 +4661,4 @@ function mainStart() {
+     });
+ }
+ 
+-if (require.main === module) {
+-    mainStart(); // Called directly, launch normally.
+-} else {
+-    module.exports.mainStart = mainStart; // Required as a module, useful for winservice.js
+-}
++mainStart(); // Called directly, launch normally.
