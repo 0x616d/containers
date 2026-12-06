@@ -16,6 +16,9 @@ package:
 
 environment:
   contents:
+    repositories:
+      - https://cdn.alpinelinux.org/edge/main
+      - https://cdn.alpinelinux.org/edge/community
     packages:
       - bash
       - busybox

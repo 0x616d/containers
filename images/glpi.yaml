@@ -1,4 +1,6 @@
 contents:
+  repositories:
+    - https://cdn.alpinelinux.org/edge/main
   packages:
     - tzdata
     - ca-certificates-bundle
@@ -28,7 +30,7 @@ contents:
     - php85-xmlreader
     - php85-xmlwriter
     - php85-zip
-    - glpi@local
+    - glpi
 
 cmd: /usr/sbin/lighttpd -f /usr/share/doc/glpi/lighttpd.conf -D
 
@@ -167,5 +169,5 @@ volumes:
   - /var/lib/glpi
 
 annotations:
-  org.opencontainers.image.title: glpi
-  dev.chainguard.package.main: glpi
+  name: glpi
+  package: glpi

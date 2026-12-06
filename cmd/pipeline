@@ -1,0 +1,512 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+
+
+from dataclasses import dataclass
+from io import StringIO
+from shlex import quote
+from typing import Dict, List
+import argparse
+import json
+import os
+import sys
+
+import yaml
+
+
+class Architecture:
+    _map: dict[str,tuple[str,str]] = {
+        'x86_64': ('x86_64','amd64'),
+        'amd64': ('x86_64','amd64'),
+        'x86': ('x86','i386'),
+        '386': ('x86','i386'),
+        'i386': ('x86','i386'),
+        'aarch64': ('aarch64','arm64'),
+        'arm64': ('aarch64','arm64'),
+        'armv8': ('aarch64','arm64'),
+        'armv7': ('armv7','armv7'),
+        'arm/v7': ('armv7','armv7'),
+        'armhf': ('armhf','armv6'),
+        'arm/v6': ('armhf','armv6'),
+        'armv6': ('armhf','armv6'),
+        'loongarch64': ('loongarch64','loong64'),
+        'loong64': ('loongarch64','loong64'),
+        'ppc64le': ('ppc64le','ppc64le'),
+        'riscv64': ('riscv64','riscv64'),
+        's390x': ('s390x','s390x'),
+    }
+
+    _arm_runner_archs: frozenset[str] = frozenset({'arm64','armv7','armv6',})
+
+    __slots__ = ('apk','go')
+
+    def __init__(self,arch: str,):
+        try:
+            (self.apk,self.go) = self._map[arch]
+        except KeyError:
+            raise ValueError(f'Unsupported architecture: {arch!r}') from None
+
+    def runner(self) -> str:
+        return '-arm' if self.go in self._arm_runner_archs else ''
+
+
+@dataclass
+class Package:
+    """A melange package"""
+
+    file: str
+    name: str
+    version: str
+    epoch: int
+    namespace: str
+    dependencies: List[str]
+
+
+class PackageParser:
+    """Parse melange package YAML files."""
+
+    @staticmethod
+    def parse_file(file: str) -> Package:
+        with open(file, 'r', encoding='utf-8') as f:
+                config = yaml.safe_load(f)
+
+        package = config.get('package')
+        if not isinstance(package, dict):
+            raise ValueError('no top-level "package" section')
+
+        name = package.get('name')
+        if not isinstance(name, str):
+            raise ValueError('missing package name')
+
+        version = package.get('version')
+        if not isinstance(version, str):
+            raise ValueError('missing package version')
+
+        epoch = package.get('epoch')
+        if not isinstance(epoch, int):
+            raise ValueError('missing package epoch')
+
+        dependencies = package.get('dependencies', {}).get('runtime', [])
+
+        namespace = 'unknown'
+
+        contents = config.get('environment', {}).get('contents')
+        if isinstance(package, dict):
+            dependencies += contents.get('packages', [])
+            repositories = contents.get('repositories', [])
+            if repositories:
+                if any('alpine' in repo for repo in repositories):
+                    namespace = 'alpine'
+                elif any('wolfi' in repo for repo in repositories):
+                    namespace = 'wolfi'
+
+        return Package(
+            file=file,
+            name=name,
+            version=version,
+            epoch=epoch,
+            namespace=namespace,
+            dependencies=dependencies,
+        )
+
+    @classmethod
+    def parse_directory(cls, dir: str) -> Dict[str,Package]:
+        packages = {}
+        for path in yaml_files(dir):
+            try:
+                package = cls.parse_file(path)
+            except ValueError as e:
+                raise ValueError('parse package file %s: %s' % (path, e)) from e
+
+            existing = packages.get(package.name)
+            if existing is not None:
+                raise ValueError(f'duplicate package {package.name}: {existing.file} and {package.file}')
+
+            packages[package.name] = package
+        return packages
+
+
+@dataclass
+class Image:
+    """A apko image"""
+
+    file: str
+    name: str
+    package: str
+    dependencies: List[str]
+
+
+class ImageParser:
+    """Parse apko image YAML files."""
+
+    @staticmethod
+    def parse_file(file: str) -> Image:
+        with open(file, 'r', encoding='utf-8') as f:
+            config = yaml.safe_load(f)
+
+        contents = config.get('contents')
+        if not isinstance(contents, dict):
+            raise ValueError('no top-level "contents" section')
+
+        annotations = config.get('annotations')
+        if not isinstance(annotations, dict):
+            raise ValueError('no top-level "annotations" section')
+
+        name = annotations.get('name')
+        if not isinstance(name, str):
+            raise ValueError('missing image name annotation')
+
+        package = annotations.get('package')
+        if not isinstance(package, str):
+            raise ValueError('missing image package annotation')
+
+        dependencies = contents.get('packages', [])
+
+        return Image(
+            file=file,
+            name=name,
+            package=package,
+            dependencies=dependencies,
+        )
+
+    @classmethod
+    def parse_directory(cls, dir: str,) -> Dict[str, Image]:
+        images = {}
+        for path in yaml_files(dir):
+            try:
+                image = cls.parse_file(path)
+            except ValueError as e:
+                raise ValueError('parse image file %s: %s' % (path,e)) from e
+
+            existing = images.get(image.name)
+            if existing is not None:
+                raise ValueError(f'duplicate image {image.name}: {existing.file} and {image.file}')
+
+            images[image.name] = image
+        return images
+
+
+class Pipeline:
+    signing_key: str
+    signing_pubkey: str
+    packages_dir: str
+    packages_outdir: str
+    images_dir: str
+    melange_flags: str
+    apko_flags: str
+    registry_prefix: str
+
+    packages: Dict[str, Package]
+    images: Dict[str, Image,]
+
+    def __init__(self, packages_dir: str, images_dir: str):
+        self.packages_dir = os.path.abspath(packages_dir)
+        self.images_dir = os.path.abspath(images_dir)
+
+        packages = PackageParser().parse_directory(dir=self.packages_dir)
+        for package in packages.values():
+            package.dependencies = [
+                dependency
+                for dependency in package.dependencies
+                if dependency in packages
+            ]
+        self.packages = packages
+        
+        images = ImageParser().parse_directory(dir=self.images_dir)
+        for image in images.values():
+            image.dependencies = [
+                dependency
+                for dependency in image.dependencies
+                if dependency in packages
+            ]
+        self.images = images
+
+    def matrix(self, archs: List[Architecture], targets: List[str], outfile: str,):
+        selected: List[str] = []
+        for target in targets:
+            if target in self.images:
+                names = [target]
+            elif target in self.packages:
+                names = [img.name for img in self.images.values() if target in img.dependencies]
+            else:
+                names = []
+
+            for name in names:
+                if name not in selected:
+                    selected.append(name)
+
+        include = [
+            {'I': image,'A': arch.go, 'R': arch.runner()}
+            for arch in archs
+            for image in selected
+        ]
+
+        data = {'include': include}
+
+        with open(outfile, 'w', encoding='utf-8') as f:
+            f.write('matrix=%s' % json.dumps(data, separators=(',', ':')))
+
+    def ninja(self, archs: List[Architecture], outfile: str):
+        buf = StringIO()
+        newline = '\n'
+        space = ' '
+
+        vars = {
+            'key': self.signing_key,
+            'pubkey': self.signing_pubkey,
+            'packages_dir': self.packages_dir,
+            'packages_outdir': self.packages_outdir,
+            'images_dir': self.images_dir,
+            'images_outdir': self.images_outdir,
+            'melange_flags': self.melange_flags,
+            'apko_flags': self.apko_flags,
+            'registry_prefix': self.registry_prefix,
+        }
+        for var in vars:
+            buf.write('%s = %s\n'% (var, vars[var]))
+
+        buf.write("""
+pool build_pool
+  depth = 1
+
+rule melange-build
+  pool = build_pool
+  command = melange build '$in' $
+    --arch $arch $melange_flags $
+    --source-dir '$packages_dir/$name' $
+    --namespace '$ns' $
+    --out-dir '$packages_outdir' $
+    --signing-key '$key' $
+    --keyring-append '$pubkey' $
+    --repository-append '$packages_outdir'
+
+rule apko-lock
+  command = apko lock '$in' --output '$out' $
+    --arch $arch $apko_flags $
+    --keyring-append '$pubkey' $
+    --repository-append '$packages_outdir'
+
+rule apko-build
+  command = apko build '$in' '$name' '$out' $
+    --arch $arch $apko_flags $
+    --lockfile '$lock' $
+    --keyring-append '$pubkey' $
+    --repository-append '$packages_outdir'
+
+rule apko-publish
+  command = locksha=$$(sha256sum -- '$lock'); apko publish >'$out' '$in' $
+    '$registry_prefix/$name':build-$${locksha%% *} $
+    --arch $arch $apko_flags $
+    --lockfile '$lock' $
+    --keyring-append '$pubkey' $
+    --repository-append '$packages_outdir'
+""")
+        buf.write(newline)
+
+        for arch in archs:
+            for package in self.packages.values():
+                cfgfile = '$packages_dir/%s' % os.path.basename(package.file)
+                apkfile = '$packages_outdir/%s/%s-%s-%s.apk' % (
+                    arch.apk, package.name, package.version, package.epoch,
+                )
+
+                buf.write(f'build {apkfile}: melange-build {cfgfile}')
+                if package.dependencies:
+                    buf.write(' || %s' % space.join(
+                        [f'pkg-{d}-{arch.go}' for d in package.dependencies]
+                    ))
+                buf.write(newline)
+
+                buf.write(f'  arch = {arch.go}\n')
+                buf.write(f'  name = {package.name}\n')
+                buf.write(f'  ns = {package.namespace}\n')
+
+                buf.write(f'build pkg-{package.name}-{arch.go}: phony {apkfile}\n')
+                buf.write(newline)
+
+            for image in self.images.values():
+                cfgfile = '$images_dir/%s' % os.path.basename(image.file)
+                lockfile = '$images_outdir/%s_%s.lock.json' % (image.name, arch.go)
+                tarfile = '$images_outdir/%s_%s.tar' % (image.name, arch.go)
+                reffile = '$images_outdir/%s_%s.ref.txt' % (image.name, arch.go)
+
+                lockphony = 'lock-%s-%s' % (image.name, arch.go)
+                imgphony = 'img-%s-%s' % (image.name, arch.go)
+                publishphony = 'publish-%s-%s' % (image.name, arch.go)
+
+                buf.write(f'build {lockfile}: apko-lock {cfgfile}')
+                if image.dependencies:
+                    buf.write(' || %s' % space.join(
+                        [f'pkg-{d}-{arch.go}' for d in image.dependencies]
+                    ))
+                buf.write(newline)
+                buf.write(f'  arch = {arch.go}\n')
+
+                buf.write(f'build {lockphony}: phony {lockfile}\n')
+                buf.write(newline)
+
+                buf.write(f'build {tarfile}: apko-build {cfgfile} || {lockphony}\n')
+                buf.write(f'  arch = {arch.go}\n')
+                buf.write(f'  name = {image.name}\n')
+                buf.write(f'  lock = {lockfile}\n')
+                buf.write(f'build {imgphony}: phony {tarfile}\n')
+                buf.write(newline)
+
+                buf.write(f'build {reffile}: apko-publish {cfgfile} || {lockphony}\n')
+                buf.write(f'  arch = {arch.go}\n')
+                buf.write(f'  name = {image.name}\n')
+                buf.write(f'  lock = {lockfile}\n')
+                buf.write(f'build {publishphony}: phony {reffile}\n')
+                buf.write(newline)
+
+        for package in self.packages.keys():
+            phony = f'pkg-{package}'
+            phonys = [ f'pkg-{package}-{arch.go}' for arch in archs ]
+            buf.write('build %s: phony %s\n' % (phony, space.join(phonys)))
+
+        for image in self.images.keys():
+            for prefix in [ 'lock', 'img', 'publish' ]:
+                phony = f'{prefix}-{image}'
+                phonys = [ f'{prefix}-{image}-{arch.go}' for arch in archs ]
+                buf.write('build %s: phony %s\n' % (phony, space.join(phonys)))
+
+        with open(outfile, 'w', encoding='utf-8') as f:
+            f.write(buf.getvalue())
+
+
+def yaml_files(directory: str,):
+    for name in sorted(os.listdir(directory)):
+        path = os.path.join(directory,name)
+        if name.endswith(('.yaml', '.yml')) and os.path.isfile(path):
+            yield path
+
+
+def parse_args():
+    parser = argparse.ArgumentParser(
+        prog='pipeline',
+        color=False,
+    )
+    cmdparser = parser.add_subparsers(
+        dest='command',
+        required=True,
+    )
+
+    matrix_parser = cmdparser.add_parser(
+        'matrix',
+        help='emit a GitHub Actions build matrix',
+    )
+    matrix_parser.add_argument(
+        '--packages-dir',
+        default='./packages',
+        help='directory that contains melange yaml files',
+    )
+    matrix_parser.add_argument(
+        '--images-dir',
+        default='./images',
+        help='directory that contains apko yaml files',
+    )
+    matrix_parser.add_argument(
+        '--arch',
+        nargs='+',
+        required=True,
+        help='architectures to include in the matrix',
+    )
+    matrix_parser.add_argument(
+        'targets',
+        nargs='+',
+        help='image or package targets for the matrix',
+    )
+
+    ninja_parser = cmdparser.add_parser(
+        'ninja',
+        help='generate a ninja build file',
+    )
+    ninja_parser.add_argument(
+        '--signing-key',
+        default='./local.rsa',
+        help=' key to use for signing',
+    )
+    ninja_parser.add_argument(
+        '--packages-dir',
+        default='./packages',
+        help='directory that contains melange yaml files',
+    )
+    ninja_parser.add_argument(
+        '--images-dir',
+        default='./images',
+        help='directory that contains apko yaml files',
+    )
+    ninja_parser.add_argument(
+        '--packages-outdir',
+        default='./.cache/packages',
+        help='directory where packages will be output',
+    )
+    ninja_parser.add_argument(
+        '--images-outdir',
+        default='./.cache/images',
+        help='directory where images, lockfiles and digests will be output',
+    )
+    ninja_parser.add_argument(
+        '--melange-flags',
+        default='',
+        help='flags passed to melange',
+    )
+    ninja_parser.add_argument(
+        '--apko-flags',
+        default='',
+        help='flags passed to apko',
+    )
+    ninja_parser.add_argument(
+        '--registry-prefix',
+        required=True,
+        help='registry and namespace to push images to'
+    )
+    ninja_parser.add_argument(
+        '--output',
+        default='build.ninja',
+        help='ninja build file',
+    )
+    ninja_parser.add_argument(
+        '--arch',
+        nargs='+',
+        required=True,
+        help='architectures to include in ninja build file',
+    )
+
+    return parser.parse_args()
+
+
+def main(args=None):
+    options = parse_args()
+
+    archs = [Architecture(a) for a in options.arch]
+
+    pipeline = Pipeline(
+        packages_dir=options.packages_dir,
+        images_dir=options.images_dir,
+    )
+
+    if options.command == 'matrix':
+        if 'GITHUB_OUTPUT' in os.environ:
+            output = os.environ['GITHUB_OUTPUT']
+        else:
+            output = '/dev/stdout'
+        pipeline.matrix(archs, options.targets, output)
+
+    if options.command == 'ninja':
+        pipeline.signing_key = os.path.abspath(options.signing_key)
+        pipeline.signing_pubkey = os.path.abspath(options.signing_key + '.pub')
+        pipeline.packages_outdir = os.path.abspath(options.packages_outdir)
+        pipeline.images_outdir = os.path.abspath(options.images_outdir)
+        pipeline.melange_flags = options.melange_flags
+        pipeline.apko_flags = options.apko_flags
+        pipeline.registry_prefix = options.registry_prefix
+        pipeline.ninja(archs, options.output)
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except Exception as e:
+        sys.stderr.write(f'Error: {e}\n')
+        sys.exit(1)

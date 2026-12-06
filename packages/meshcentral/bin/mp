@@ -1,0 +1,106 @@
+#!/usr/bin/env node
+
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const process = require('process');
+
+const command = path.basename(process.argv[1]);
+const meshcentralFile = process.argv[2];
+const packageFile = process.argv[3];
+const action = process.argv[4];
+const section = process.argv[5];
+const targets = process.argv.slice(6);
+
+const usage = `Usage: ${command} meshcentral.js package.json {enable,disable} section target...
+
+Manage package dependencies listed in meshcentral.js.
+
+Arguments:
+  meshcentral.js   Path to meshcentral.js
+  package.json     Path to package.json
+  {enable,disable} Action to perform
+  section          Dependency section: dependencies, devDependencies,
+                   optionalDependencies, or peerDependencies
+  target...        One or more dependency names
+
+Options:
+  -h, --help       Show this help message
+`;
+
+function die(msg) {
+    console.error(msg);
+    process.exit(1);
+}
+
+if ((process.argv.length < 6) ||
+    (process.argv.includes('-h')) ||
+    (process.argv.includes('--help'))) {
+	die(usage);
+}
+
+if (action !== 'enable' && action !== 'disable') {
+    die(`${action} is not a valid action`);
+}
+
+if ((section !== 'dependencies') &&
+    (section !== 'devDependencies') &&
+    (section !== 'optionalDependencies') &&
+    (section !== 'peerDependencies')) {
+    die(`${section} is not a valid section`);
+}
+
+let packageData;
+try {
+    packageData = JSON.parse(fs.readFileSync(packageFile, 'utf8'));
+} catch (error) {
+    die(`JSON parse: ${packageFile}: ${error.message}`);
+}
+
+if (action === 'enable') {
+    let meshcentralSrc;
+    try {
+	meshcentralSrc = fs.readFileSync(meshcentralFile, 'utf8');
+    } catch (error) {
+	die(`Read: ${meshcentralFile}: ${error.message}`);
+    }
+
+    const targetLibs = new Set(targets);
+    const libs = {};
+    const re = /modules\.push\(\s*(['"])([@/A-Za-z0-9._-]+@[0-9][0-9A-Za-z.\-+]*)\1\s*\)/g;
+    for (const m of meshcentralSrc.matchAll(re)) {
+	const lib = m[2];
+	const at = lib.lastIndexOf('@');
+	const name = lib.slice(0, at);
+	const version = lib.slice(at + 1);
+	if (targetLibs.has(name)) {
+	    libs[name] = version;
+	}
+    }
+
+    const missingLibs = targets.filter(n => !(n in libs));
+    if (missingLibs.length > 0) {
+	die(`Libraries not found in ${meshcentralFile}: ${missingLibs.join(', ')}`);
+    }
+
+    packageData[section] = Object.fromEntries(
+	Object.entries({ ...(packageData[section] || {}), ...libs })
+	    .sort(([a], [b]) => a.localeCompare(b))
+    );
+} else {
+    for (const target of targets) {
+	if (packageData[section] && Object.hasOwn(packageData[section], target)) {
+	    delete packageData[section][target];
+	}
+    }
+    if (packageData[section] && Object.keys(packageData[section]).length === 0) {
+	delete packageData[section];
+    }
+}
+
+try {
+    fs.writeFileSync(packageFile, JSON.stringify(packageData, null, 2) + '\n');
+} catch (error) {
+    die(`Write: ${packageFile}: ${error.message}`);
+}

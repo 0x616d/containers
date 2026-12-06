@@ -1,7 +1,9 @@
 contents:
+  repositories:
+    - https://cdn.alpinelinux.org/edge/main
   packages:
     - tzdata
-    - darkhttpd@local
+    - darkhttpd
 
 entrypoint:
   command: /usr/bin/darkhttpd
@@ -25,5 +27,5 @@ paths:
     permissions: 0o755
 
 annotations:
-  org.opencontainers.image.title: darkhttpd
-  dev.chainguard.package.main: darkhttpd
+  name: darkhttpd
+  package: darkhttpd

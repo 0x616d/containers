@@ -1,8 +1,10 @@
 contents:
+  repositories:
+    - https://cdn.alpinelinux.org/edge/main
   packages:
     - tzdata
     - ca-certificates-bundle
-    - webdav@local
+    - webdav
 
 entrypoint:
   command: /usr/bin/webdav
@@ -32,5 +34,5 @@ paths:
     permissions: 0o755
 
 annotations:
-  org.opencontainers.image.title: webdav
-  dev.chainguard.package.main: webdav
+  name: webdav
+  package: webdav

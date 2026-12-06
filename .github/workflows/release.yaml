@@ -4,121 +4,147 @@ name: Release
 on:
   workflow_dispatch:
     inputs:
-      images:
+      targets:
         required: false
-        default: '*'
-        description: images to release
-      packages:
-        required: false
-        default: '*'
-        description: packages
+        default: 'all'
+        description: packages or images targets to release
 
-env:
-  OCIREPO: 'ghcr.io/${{ github.repository }}'
+  pull_request:
+    types:
+    - opened
+    - closed
+    branches:
+    - 'update/*'
 
 jobs:
 
   prepare:
     name: prepare
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-slim
     outputs:
       matrix: ${{ steps.matrix.outputs.matrix }}
+      mode: ${{ steps.action.outputs.mode }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
-      - name: Matrix
-        id: matrix
-        run: |
-          bin/matrix --deps "${{ github.event.inputs.packages }}" "${{ github.event.inputs.images }}"
+    - name: Action
+      id: action
+      shell: sh
+      run: |
+        if [ '${{ github.event_name }}_${{ endsWith(github.event.pull_request.title, "package update") }}' == pull_request_true ]
+        then
+          t=${{ github.event.pull_request.title }}
+          echo >$GITHUB_OUTPUT targets=${t%%/*}
+          if [ X'${{ github.event.pull_request.merged }}' == Xtrue ]
+          then
+            echo >$GITHUB_OUTPUT mode=publish
+          else
+            echo >$GITHUB_OUTPUT mode=build
+          fi
+        else
+          echo >$GITHUB_OUTPUT mode=publish
+          if [ '${{ github.event.inputs.targets }}' == all ]
+          then
+            for f in images/*.yaml; do f=${f#*/} ; f="${f%.*}" ; t="${t}${t:+ }${f}"; done
+            echo >$GITHUB_OUTPUT targets="$t"
+          else
+            echo >$GITHUB_OUTPUT targets='${{ github.event.inputs.targets }}'
+          fi
+        fi
+
+    - name: Matrix
+      id: matrix
+      run: |
+        make matrix ARCH='arm64 amd64' TARGETS='${{ steps.action.outputs.targets }}'
 
   release:
-    name: release ${{ matrix.I }} for ${{ matrix.A }}
+    name: ${{ needs.prepare.outputs.mode }} ${{ matrix.I }}/${{ matrix.A }}
     needs: prepare
     strategy:
       matrix: ${{ fromJson(needs.prepare.outputs.matrix) }}
     permissions:
       contents: read
       packages: write
-    runs-on: ${{ matrix.R }}
+    runs-on: ubuntu-26.04${{ matrix.R }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+    - uses: ./.github/actions/setup-apko
+    - uses: ./.github/actions/setup-melange
 
-      - name: Setup apko
-        uses: ./.github/actions/setup-apko
+    - if: ${{ needs.prepare.outputs.mode == 'build' }}
+      name: Generate signing key
+      run: |
+        melange keygen local.rsa
 
-      - name: Setup melange
-        uses: ./.github/actions/setup-melange
+    - if: ${{ needs.prepare.outputs.mode == 'build' }}
+      name: Build image
+      run: |
+        make img-${{ matrix.I }}
 
-      - name: Setup signing key
-        run: |
-          cat > local.rsa <<EOF
-          ${{ secrets.SIGNING_KEY }}
-          EOF
+    - if: ${{ needs.prepare.outputs.mode == 'publish' }}
+      name: Upload reference
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+      with:
+        path: .cache/images/${{ matrix.I }}_${{ matrix.A }}.ref.txt
+        if-no-files-found: error
+        retention-days: 7
+        archive: false
 
-      - name: Login to GitHub Container Registry
-        run: |
-          apko login ghcr.io -u '${{ github.repository_owner }}' --password-stdin <<EOF
-          ${{ github.token }}
-          EOF
+    - if: ${{ needs.prepare.outputs.mode == 'publish' }}
+      name: Login to GitHub Container Registry
+      uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550  # v4.8.0
+      with:
+        registry: ghcr.io
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Generate build.ninja
-        run: |
-          bin/mkninja >build.ninja
+    - if: ${{ needs.prepare.outputs.mode == 'publish' }}
+      name: Setup signing key
+      run: |
+        cat >local.rsa <<EOF
+        ${{ secrets.SIGNING_KEY }}
+        EOF
 
-      - name: Publish ${{ matrix.I }} for ${{ matrix.A }}
-        run: |
-          ninja -j 1 publish-${{ matrix.I }}-${{ matrix.A }}
+    - if: ${{ needs.prepare.outputs.mode == 'publish' }}
+      name: Publish image
+      env:
+        REGISTRY_PREFIX: 'ghcr.io/${{ github.repository }}'
+      run: |
+        make publish-${{ matrix.I }}
 
-      - name: Upload digest
-        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f  # v7.0.0
-        with:
-          name: digest-${{ matrix.I }}-${{ matrix.A }}
-          path: digest*
-          if-no-files-found: error
-          retention-days: 3
-          compression-level: 0
+    - name: Upload lockfile
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+      with:
+        path: .cache/images/${{ matrix.I }}_${{ matrix.A }}.lock.json
+        if-no-files-found: error
+        retention-days: 7
+        archive: false
 
-  merge:
-    needs:
-      - release
-    permissions:
-      packages: write
-    runs-on: ubuntu-24.04
-    steps:
-      - name: Download digests
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v8.0.1
-        with:
-          pattern: |
-            digest-*
-          merge-multiple: true
+    - if: ${{ needs.prepare.outputs.mode == 'build' }}
+      name: Upload image
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+      with:
+        path: .cache/images/${{ matrix.I }}_${{ matrix.A }}.tar
+        if-no-files-found: error
+        retention-days: 7
+        archive: false
 
-      - name: Login to GitHub Container Registry
-        run: |
-          docker login --password-stdin -u ${{ github.repository_owner }} ghcr.io <<EOF
-          ${{ github.token }}
-          EOF
+    - if: ${{ needs.prepare.outputs.mode == 'publish' }}
+      name: Upload reference
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+      with:
+        path: .cache/images/${{ matrix.I }}_${{ matrix.A }}.ref.txt
+        if-no-files-found: error
+        retention-days: 7
+        archive: false
 
-      - name: Create image list
-        shell: python
-        run: |
-          from pathlib import Path
+  # merge:
+  #   if: ${{ needs.prepare.outputs.mode == 'publish' }}
+  #   needs: [prepare, release]
+  #   permissions:
+  #     packages: write
+  #   runs-on: ubuntu-slim
+  #   steps:
+  #   - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+  #   - uses: imjasonh/setup-crane@feee3b6bb0d4c68370f256a4502498c9227e5c6b  # v0.7
 
-          index = set()
-
-          for f in Path.cwd().glob("digest+*"):
-              parts = f.name.split("+")
-              image = f"{parts[1]}:{parts[2]}"
-              if image not in index:
-                  index.add(image)
-
-          with open("images.txt", "w", encoding="utf-8") as f:
-              for image in index:
-                  f.write(f"{image}\n")
-
-      - name: Create manifest list and push
-        run: |
-          while IFS=: read -r image tag; do
-              docker buildx imagetools create -t "$OCIREPO"/"$image":"$tag" $(cat digest+"$image"+"$tag"+*)
-          done < images.txt

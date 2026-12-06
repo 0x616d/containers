@@ -29,8 +29,8 @@ jobs:
 
       - name: Setup git user
         run: |
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git config set user.name 'github-actions[bot]'
+          git config set user.email '41898282+github-actions[bot]@users.noreply.github.com'
 
       - name: Update packages
         env:
@@ -50,8 +50,7 @@ jobs:
             fi
 
             git checkout -b "update/$p-$nv"
-            git add "$f"
-            git commit -m "$p/$nv package update"
+            git commit -m "$p/$nv package update" -- "$f"
             if git push origin "update/$p-$nv"
             then gh pr create --title "$p/$nv package update" --body ''
             fi

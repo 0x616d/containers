@@ -1,8 +1,10 @@
 contents:
+  repositories:
+    - https://cdn.alpinelinux.org/edge/main
   packages:
     - tzdata
     - ca-certificates-bundle
-    - traefik@local
+    - traefik
 
 entrypoint:
   command: /usr/bin/traefik
@@ -36,5 +38,5 @@ volumes:
   - /var/lib/traefik
 
 annotations:
-  org.opencontainers.image.title: traefik
-  dev.chainguard.package.main: traefik
+  name: traefik
+  package: traefik

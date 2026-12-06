@@ -1,8 +1,10 @@
 contents:
+  repositories:
+    - https://cdn.alpinelinux.org/edge/main
   packages:
     - tzdata
     - ca-certificates-bundle
-    - ofelia@local
+    - ofelia
 
 entrypoint:
   command: /usr/bin/ofelia
@@ -26,5 +28,5 @@ paths:
     permissions: 0o755
 
 annotations:
-  org.opencontainers.image.title: ofelia
-  dev.chainguard.package.main: ofelia
+  name: ofelia
+  package: ofelia

@@ -1,7 +1,9 @@
 contents:
+  repositories:
+    - https://cdn.alpinelinux.org/edge/main
   packages:
     - tzdata
-    - gossa@local
+    - gossa
 
 entrypoint:
   command: /usr/bin/gossa
@@ -28,5 +30,5 @@ volumes:
   - /var/lib/gossa
 
 annotations:
-  org.opencontainers.image.title: gossa
-  dev.chainguard.package.main: gossa
+  name: gossa
+  package: gossa

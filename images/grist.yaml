@@ -1,8 +1,11 @@
 contents:
+  repositories:
+    - https://cdn.alpinelinux.org/edge/main
+    - https://cdn.alpinelinux.org/edge/community
   packages:
     - tzdata
     - ca-certificates-bundle
-    - grist@local
+    - grist
 
 cmd: /usr/bin/node /usr/share/grist/_build/stubs/app/server/server.js
 
@@ -46,5 +49,5 @@ volumes:
   - /var/lib/grist
 
 annotations:
-  org.opencontainers.image.title: grist
-  dev.chainguard.package.main: grist
+  name: grist
+  package: grist

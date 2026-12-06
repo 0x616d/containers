@@ -1,10 +1,13 @@
 contents:
+  repositories:
+    - https://cdn.alpinelinux.org/edge/main
+    - https://cdn.alpinelinux.org/edge/community
   packages:
     - tzdata
     - ca-certificates-bundle
     - postgresql-client
     - mariadb-client
-    - meshcentral@local
+    - meshcentral
 
 cmd: /usr/bin/node /usr/share/meshcentral/meshcentral.js --configfile /etc/meshcentral/config.json
 
@@ -63,5 +66,5 @@ volumes:
   - /var/lib/meshcentral
 
 annotations:
-  org.opencontainers.image.title: meshcentral
-  dev.chainguard.package.main: meshcentral
+  name: meshcentral
+  package: meshcentral
