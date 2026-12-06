@@ -99,10 +99,8 @@ jobs:
 
     - if: ${{ needs.prepare.outputs.mode == 'publish' }}
       name: Publish image
-      env:
-        REGISTRY_PREFIX: 'ghcr.io/${{ github.repository }}'
       run: |
-        make publish-${{ matrix.I }}
+        make REGISTRY_PREFIX='ghcr.io/${{ github.repository }}' publish-${{ matrix.I }}
 
     - name: Upload lockfile
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
