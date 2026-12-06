@@ -44,7 +44,7 @@ pipeline:
       node translate.js minifyall
       node translate.js translateall
 
-      npm purge --omit=dev
+      npm prune --omit=dev
       node bin/mp meshcentral.js package.json disable devDependencies \
         html-minifier-terser jsdom esprima
 
