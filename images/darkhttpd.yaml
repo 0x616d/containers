@@ -1,6 +1,6 @@
 contents:
   repositories:
-    - https://cdn.alpinelinux.org/edge/main
+    - https://dl-cdn.alpinelinux.org/alpine/edge/main
   packages:
     - tzdata
     - darkhttpd
