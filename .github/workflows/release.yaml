@@ -30,25 +30,26 @@ jobs:
     - name: Action
       id: action
       shell: sh
+      env:
+        PR_TITLE: ${{ github.event.pull_request.title }}
       run: |
-        if [ '${{ github.event_name }}_${{ endsWith(github.event.pull_request.title, "package update") }}' == pull_request_true ]
+        if [ '${{ github.event_name }}' = pull_request -a "${PR_TITLE%package update}" != "$PR_TITLE" ]
         then
-          t=${{ github.event.pull_request.title }}
-          echo >$GITHUB_OUTPUT targets=${t%%/*}
-          if [ X'${{ github.event.pull_request.merged }}' == Xtrue ]
+          echo >>$GITHUB_OUTPUT targets=${PR_TITLE%%/*}
+          if [ X'${{ github.event.pull_request.merged }}' = Xtrue ]
           then
-            echo >$GITHUB_OUTPUT mode=publish
+            echo >>$GITHUB_OUTPUT mode=publish
           else
-            echo >$GITHUB_OUTPUT mode=build
+            echo >>$GITHUB_OUTPUT mode=build
           fi
         else
-          echo >$GITHUB_OUTPUT mode=publish
-          if [ '${{ github.event.inputs.targets }}' == all ]
+          echo >>$GITHUB_OUTPUT mode=publish
+          if [ '${{ github.event.inputs.targets }}' = all ]
           then
             for f in images/*.yaml; do f=${f#*/} ; f="${f%.*}" ; t="${t}${t:+ }${f}"; done
-            echo >$GITHUB_OUTPUT targets="$t"
+            echo >>$GITHUB_OUTPUT targets="$t"
           else
-            echo >$GITHUB_OUTPUT targets='${{ github.event.inputs.targets }}'
+            echo >>$GITHUB_OUTPUT targets='${{ github.event.inputs.targets }}'
           fi
         fi
 
