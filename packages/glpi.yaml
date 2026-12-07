@@ -1,6 +1,6 @@
 package:
   name: glpi
-  version: "12.0.2"
+  version: "12.0.3"
   epoch: 0
   description: GLPI is an IT asset & service management (ITSM) web application
   copyright:
@@ -46,7 +46,7 @@ pipeline:
   - uses: fetch
     with:
       uri: https://github.com/glpi-project/glpi/releases/download/${{package.version}}/glpi-${{package.version}}.tgz
-      expected-sha256: 028d9d275cf747600bbbefe072fd0724c1d4e7eee18378e696fea60a73d50359
+      expected-sha256: 7be43a9b472db86506975ccef278e8f1f8164c556b399e057184dae9fdedce02
       delete: true
     working-directory: ${{targets.contextdir}}/usr/share/webapps/glpi
 
