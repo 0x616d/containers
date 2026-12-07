@@ -294,8 +294,7 @@ rule apko-build
     --repository-append '$packages_outdir'
 
 rule apko-publish
-  command = locksha=$$(sha256sum -- '$lock'); apko publish >'$out' '$in' $
-    '$registry_prefix/$name':build-$${locksha%% *} $
+  command = apko publish >'$out' '$in' '$registry_prefix/$name' $
     --arch $arch $apko_flags $
     --lockfile '$lock' $
     --keyring-append '$pubkey' $
