@@ -294,7 +294,6 @@ jobs:
             if len(versions) != 1:
                 die(f'refs for {name} resolve to multiple versions: {sorted(versions)}')
 
-            version = next(iter(versions))
-            tag = f'{REGISTRY_PREFIX}/{name}:{version}'
-            run(['docker', 'buildx', 'imagetools', 'create', '-t', tag, *refs])
-
+            v = next(iter(versions))
+            i = f'{REGISTRY_PREFIX}/{name}'
+            run(['docker', 'buildx', 'imagetools', 'create', '-t', f'{i}:latest', '-t', f'{i}:{v}', *refs])
