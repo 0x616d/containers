@@ -128,13 +128,170 @@ jobs:
         retention-days: 7
         archive: false
 
-  # merge:
-  #   if: ${{ needs.prepare.outputs.mode == 'publish' }}
-  #   needs: [prepare, release]
-  #   permissions:
-  #     packages: write
-  #   runs-on: ubuntu-latest
-  #   steps:
-  #   - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
-  #   - uses: imjasonh/setup-crane@feee3b6bb0d4c68370f256a4502498c9227e5c6b  # v0.7
+  merge:
+    if: ${{ needs.prepare.outputs.mode == 'publish' }}
+    needs: [prepare, release]
+    permissions:
+      packages: write
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+
+    - name: Login to GitHub Container Registry
+      uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550  # v4.8.0
+      with:
+        registry: ghcr.io
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+
+    - shell: python
+      env:
+        REGISTRY_PREFIX: ghcr.io/${{ github.repository }}
+      run: |
+        from dataclasses import dataclass, field
+        from hashlib import sha256
+        import json
+        import os
+        import subprocess
+        import sys
+
+
+        def die(msg: str):
+            sys.stderr.write('%s\n' % msg)
+            sys.exit(1)
+
+        def get_annotations(manifest: dict) -> dict:
+            anns = manifest.get('annotations')
+            if isinstance(anns, dict):
+                return anns
+            for m in manifest.get('manifests', []):
+                if isinstance(m, dict) and isinstance(m.get('annotations'), dict):
+                    return m['annotations']
+            return {}
+
+        def run(cmd: list[str]) -> str:
+            try:
+                proc = subprocess.run(cmd, check=True, capture_output=True, text=True)
+            except FileNotFoundError:
+                die(f'command not found: {cmd[0]}')
+            except subprocess.CalledProcessError as e:
+                die(f'command failed: {" ".join(cmd)}\n{e.stderr.strip()}')
+            return proc.stdout
+
+
+        @dataclass
+        class Package:
+            name: str
+            version: str
+            arch: str
+
+
+        @dataclass
+        class Image:
+            name: str
+            refs: set[str] = field(default_factory=set)
+            tags: set[str] = field(default_factory=set)
+            packages: list[Package] = field(default_factory=list)
+
+
+        images: dict[str, Image] = {}
+
+        REGISTRY_PREFIX = os.getenv('REGISTRY_PREFIX')
+        WORKSPACE = '${{ github.workspace }}'
+
+        for fn in sorted(os.listdir(WORKSPACE)):
+            if fn.endswith('.lock.json'):
+                stem, kind = fn.removesuffix('.lock.json'), 'lock'
+            elif fn.endswith('.ref.txt'):
+                stem, kind = fn.removesuffix('.ref.txt'), 'ref'
+            else:
+                continue
+
+            name, separator, arch = stem.rpartition('_')
+            if not separator or not name or not arch:
+                die(f'expected a filename ending in _<arch>: {fn}')
+
+            image = images.setdefault(name, Image(name=name))
+
+            fp = os.path.join(WORKSPACE, fn)
+
+            if kind == 'lock':
+                try:
+                    with open(fp, 'rb') as f:
+                        raw = f.read()
+                except OSError as e:
+                    die(f"read {fp}: {e}")
+
+                try:
+                    lockdata = json.loads(raw)
+                except (json.JSONDecodeError, UnicodeDecodeError) as e:
+                    die(f'parse JSON from {fp}: {e}')
+
+                contents = lockdata.get('contents')
+                packages = contents.get('packages') if isinstance(contents, dict) else None
+                if not isinstance(packages, list):
+                    die(f'expected contents.packages to be a list in {fp}')
+
+                for i, package in enumerate(packages):
+                    if not isinstance(package, dict):
+                        die(f'expected package {i} in {fp} to be an object')
+
+                    try:
+                        package_name = package['name']
+                        package_version = package['version']
+                        package_arch = package['architecture']
+                    except KeyError as e:
+                        die(f'package {i} in {fp} is missing {e.args[0]!r}')
+
+                    version, rmarker, release = package_version.rpartition('-r')
+
+                    image.packages.append(
+                        Package(name=package_name, version=version, arch=package_arch)
+                    )
+            else:
+                try:
+                    with open(fp, 'r', encoding='utf-8') as f:
+                        image.refs.update(
+                            line.strip() for line in f if line.strip()
+                        )
+                except (OSError, UnicodeError) as e:
+                    die(f'read {fp}: {e}')
+
+        for image in images.values():
+            versions: set[str] = set()
+            name = image.name
+            refs = sorted(image.refs)
+            if not refs:
+                die(f'no refs for image {name}')
+
+            for ref in refs:
+                try:
+                    manifest = json.loads(
+                        run(['docker', 'buildx', 'imagetools', 'inspect', '--raw', ref])
+                    )
+                except json.JSONDecodeError as e:
+                    die(f'parse manifest for {ref}: {e}')
+
+                ann = get_annotations(manifest)
+                ann_name = ann.get('name')
+                ann_package = ann.get('package')
+
+                if ann_name != name:
+                    die(f'annotation name {ann_name!r} does not match image {name!r} ({ref})')
+
+                if not ann_package:
+                    die(f'missing package annotation on {ref}')
+
+                matches = [p for p in image.packages if p.name == ann_package]
+                if not matches:
+                    die(f'package {ann_package!r} from {ref} not found in lock data for {name}')
+
+                versions |= {p.version for p in matches}
+
+            if len(versions) != 1:
+                die(f'refs for {name} resolve to multiple versions: {sorted(versions)}')
+
+            version = next(iter(versions))
+            tag = f'{REGISTRY_PREFIX}/{name}:{version}'
+            run(['docker', 'buildx', 'imagetools', 'create', '-t', tag, *refs])
 
