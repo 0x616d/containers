@@ -33,22 +33,26 @@ pipeline:
         000.use-fhs-paths.patch
         001.direct-start.patch
 
-  - name: translations
+  - name: install dev dependencies
     runs: |
       node bin/mp meshcentral.js package.json enable devDependencies \
         html-minifier-terser jsdom esprima
       npm i
 
-      cd translate
+  - name: translations
+    working-directory: translate
+    runs: |
       node translate.js extractall
       node translate.js minifyall
       node translate.js translateall
 
+  - name: prune dev dependencies
+    runs: |
       npm prune --omit=dev
       node bin/mp meshcentral.js package.json disable devDependencies \
         html-minifier-terser jsdom esprima
 
-  - name: enable optional dependencies
+  - name: install dependencies
     runs: |
       node bin/mp meshcentral.js package.json enable optionalDependencies \
         pg \
@@ -63,8 +67,6 @@ pipeline:
         telegram \
         input
 
-  - name: install dependencies
-    runs: |
       npm i --package-lock-only
       npm ci
 
