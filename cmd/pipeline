@@ -58,7 +58,6 @@ class Package:
     name: str
     version: str
     epoch: int
-    namespace: str
     dependencies: List[str]
 
 
@@ -88,24 +87,15 @@ class PackageParser:
 
         dependencies = package.get('dependencies', {}).get('runtime', [])
 
-        namespace = 'unknown'
-
         contents = config.get('environment', {}).get('contents')
         if isinstance(package, dict):
             dependencies += contents.get('packages', [])
-            repositories = contents.get('repositories', [])
-            if repositories:
-                if any('alpine' in repo for repo in repositories):
-                    namespace = 'alpine'
-                elif any('wolfi' in repo for repo in repositories):
-                    namespace = 'wolfi'
 
         return Package(
             file=file,
             name=name,
             version=version,
             epoch=epoch,
-            namespace=namespace,
             dependencies=dependencies,
         )
 
@@ -274,7 +264,6 @@ rule melange-build
   command = melange build '$in' $
     --arch $arch $melange_flags $
     --source-dir '$packages_dir/$name' $
-    --namespace '$ns' $
     --out-dir '$packages_outdir' $
     --signing-key '$key' $
     --keyring-append '$pubkey' $
@@ -318,7 +307,6 @@ rule apko-publish
 
                 buf.write(f'  arch = {arch.go}\n')
                 buf.write(f'  name = {package.name}\n')
-                buf.write(f'  ns = {package.namespace}\n')
 
                 buf.write(f'build pkg-{package.name}-{arch.go}: phony {apkfile}\n')
                 buf.write(newline)
