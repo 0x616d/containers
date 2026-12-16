@@ -1,7 +1,18 @@
 {
 	"name": "alpine",
 	"build": {
-		"dockerfile": "./Dockerfile",
-		"context": "."
+		"dockerfile": "Dockerfile"
+	},
+	"containerUser": "codespace",
+	"remoteUser": "codespace",
+	"overrideCommand": false,
+	"capAdd": ["SYS_ADMIN"],
+	"securityOpt": ["apparmor=unconfined","seccomp=unconfined","systempaths=unconfined"],
+	"updateContentCommand": {
+		"ssh-keygen": ["/usr/bin/sudo","--","/usr/bin/ssh-keygen","-A"],
+		"melange-keygen": ["/usr/bin/melange","keygen","local.rsa"]
+	},
+	"postStartCommand": {
+		"sshd": ["/usr/bin/sudo","--","/usr/sbin/sshd.pam","-o","UsePAM=yes","-o","PasswordAuthentication=no"]
 	}
 }
