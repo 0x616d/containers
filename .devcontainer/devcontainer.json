@@ -1,7 +1,7 @@
 {
 	"name": "alpine",
 	"build": {
-		"dockerfile": "./Dockerfile"
+		"dockerfile": "./Dockerfile",
 		"context": "."
 	}
 }
