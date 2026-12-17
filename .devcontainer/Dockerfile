@@ -4,7 +4,7 @@ ARG TARGETOS
 ARG TARGETARCH
 
 RUN set -eux; \
-    apk add -- tini bash sudo openssh openssh-server-pam curl jq tmux htop github-cli vis python3 py3-yaml git make samurai bubblewrap; \
+    apk add -- tini bash sudo openssh openssh-server-pam curl jq tmux lf htop github-cli vis python3 py3-yaml git make samurai bubblewrap; \
     mkdir -p -- /etc/pam.d; \
     touch -- /etc/pam.d/sshd /etc/pam.d/sshd.pam; \
     sed -i 's/^AllowTcpForwarding no/AllowTcpForwarding yes/' /etc/ssh/sshd_config; \
