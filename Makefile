@@ -42,4 +42,7 @@ publish-%: ninja
 matrix:
 	@$(PWD)/cmd/pipeline matrix  --arch $(ARCH) -- $(TARGETS)
 
-.PHONY: ninja matrix
+clean:
+	rm -rf build.ninja .ninja_deps .ninja_log
+
+.PHONY: ninja matrix clean
