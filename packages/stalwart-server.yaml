@@ -1,0 +1,54 @@
+package:
+  name: stalwart-server
+  version: "1.3.1"
+  epoch: 0
+  description: All-in-one Mail & Collaboration server
+  url: https://github.com/stalwartlabs/stalwart
+  copyright:
+    - license: AGPL-3.0-only OR LicenseRef-SEL
+
+environment:
+  contents:
+    repositories:
+      - https://dl-cdn.alpinelinux.org/alpine/edge/main
+    packages:
+      - clang22-libclang
+      - linux-headers
+      - rustfmt
+  environment:
+    CARGO_HOME: /var/cache/melange/cargo
+
+vars:
+  features: rocks postgres s3 redis enterprise
+
+pipeline:
+  - uses: fetch
+    with:
+      uri: https://github.com/stalwartlabs/stalwart/archive/refs/tags/v${{package.version}}.tar.gz
+      expected-sha256: c3ff8c1d3611b653a4359d14f35ec624ec57d3e1cca89fbd5425309805359614
+
+  - name: cargo/fetch
+    runs: |
+      cargo fetch --target=${{cross.triplet.rust.musl}} --locked
+
+  - uses: cargo/build
+    with:
+      output stalwart
+      opts: >-
+        -p stalwart
+        --frozen
+        --release
+        --no-default-features
+        --features '${{vars.features}}'
+
+update:
+  enabled: true
+  github:
+    identifier: stalwartlabs/stalwart
+    strip-prefix: v
+
+test:
+  pipeline:
+    - runs: |
+        set -o pipefail
+        stalwart -V | grep ${{package.version}}
