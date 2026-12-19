@@ -1,0 +1,28 @@
+contents:
+  repositories:
+    - https://dl-cdn.alpinelinux.org/alpine/edge/main
+  packages:
+    - tzdata
+    - ca-certificates-bundle
+    - stalwart-cli
+
+entrypoint:
+  command: /usr/bin/stalwart-cli
+
+work-dir: /home/stalwart
+
+accounts:
+  run-as: 65532
+  users:
+    - uid: 65532
+      username: stalwart
+  groups:
+    - gid: 65532
+      groupname: stalwart
+
+volumes:
+  - /home/stalwart
+
+annotations:
+  name: stalwart
+  package: stalwart-cli
