@@ -33,7 +33,7 @@ pipeline:
 
   - uses: cargo/build
     with:
-      output stalwart
+      output: stalwart
       opts: >-
         -p stalwart
         --frozen
