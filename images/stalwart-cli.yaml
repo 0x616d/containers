@@ -24,5 +24,5 @@ volumes:
   - /home/stalwart
 
 annotations:
-  name: stalwart
+  name: stalwart-cli
   package: stalwart-cli
