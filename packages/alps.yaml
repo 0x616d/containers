@@ -1,6 +1,6 @@
 package:
   name: alps
-  version: "1.5.2"
+  version: "1.5.5"
   epoch: 0
   description: A simple and extensible webmail
   copyright:
@@ -16,7 +16,7 @@ pipeline:
   - uses: fetch
     with:
       uri: https://github.com/migadu/alps/archive/refs/tags/v${{package.version}}.tar.gz
-      expected-sha256: 3a32b9474939200dc744ae64cd28257caa4c440d5397f1439bb2441b5d5e8aab
+      expected-sha256: c2a9382f98eb2ef699125ba5b72c6931bf6092864f5cc3501d3b792a072e37c8
 
   - uses: go/build
     environment:
