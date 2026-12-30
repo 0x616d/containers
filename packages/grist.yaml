@@ -1,6 +1,6 @@
 package:
   name: grist
-  version: "1.7.23"
+  version: "1.7.24"
   epoch: 0
   description: The evolution of spreadsheets
   copyright:
@@ -36,7 +36,7 @@ pipeline:
   - uses: fetch
     with:
       uri: https://github.com/gristlabs/grist-core/archive/refs/tags/v${{package.version}}.tar.gz
-      expected-sha256: 67203c438e1a36a140ec0409d1a9c6bfe62227e3756d4f72083dd6126ae6b7b4
+      expected-sha256: c07ac35896c7cc90ffddf64c7a83a71feb14e7b26c4a1fc99ae8d2119e114916
 
   - uses: patch
     with:
