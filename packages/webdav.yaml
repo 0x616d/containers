@@ -1,6 +1,6 @@
 package:
   name: webdav
-  version: "6.0.2"
+  version: "6.0.3"
   epoch: 0
   description: A simple and standalone WebDAV server.
   copyright:
@@ -16,7 +16,7 @@ pipeline:
   - uses: fetch
     with:
       uri: https://github.com/hacdias/webdav/archive/refs/tags/v${{package.version}}.tar.gz
-      expected-sha256: f06617a7f33ef4e986538b5a241387e966c71c6618c762d2e394df36513db6b8
+      expected-sha256: 3cf1e4333907782befcf3060a2e79b68babcd92f8871d7c95a47734bcef95827
 
   - uses: go/build
     environment:
