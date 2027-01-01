@@ -15,6 +15,7 @@ environment:
       - clang22-libclang
       - linux-headers
       - rustfmt
+      - git
   environment:
     CARGO_HOME: /var/cache/melange/cargo
 
