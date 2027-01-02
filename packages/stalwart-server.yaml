@@ -16,6 +16,7 @@ environment:
       - linux-headers
       - rustfmt
       - git
+      - protoc
   environment:
     CARGO_HOME: /var/cache/melange/cargo
 
